@@ -54,7 +54,7 @@ header { background: var(--surface); border-bottom: 1px solid var(--line); flex:
 .warn { background: color-mix(in srgb, var(--warn) 18%, var(--surface)); border-bottom: 1px solid var(--warn); padding-block: 10px; font-weight: 500; flex: none }
 
 .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) }
-.side { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0 }
+.side { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0 }
 .side-head { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line) }
 .side-head input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 10px }
 .count { padding: 8px 12px 4px; font-size: 12px; color: var(--muted) }
@@ -64,6 +64,20 @@ header { background: var(--surface); border-bottom: 1px solid var(--line); flex:
 .folders button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg) }
 .folders svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 .folders .n { font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums }
+.folders .add { border-style: dashed; color: var(--muted) }
+.folders input { flex: none; width: 150px; border: 1px solid var(--accent); background: var(--bg); border-radius: 999px; padding: 4px 12px; font-size: 13px }
+.count { display: flex; align-items: center; gap: 8px }
+.count span { flex: 1 }
+.count button { border: 0; background: transparent; color: var(--accent); padding: 2px 0; font-size: 12px; font-weight: 600 }
+.row .check { display: none; position: absolute; left: 10px; top: 12px; width: 18px; height: 18px; accent-color: var(--accent); pointer-events: none }
+.list.selecting .row .check { display: block }
+.list.selecting .row .item { padding-left: 38px }
+.list.selecting .row .pin { display: none }
+.list.selecting .row.locked .item { opacity: .5; cursor: not-allowed }
+.list.selecting .row .item[aria-pressed="true"] { background: var(--accent-soft) }
+.movebar { flex: none; border-top: 1px solid var(--line); padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--surface) }
+.movebar b { flex: 1 1 100%; font-size: 13px }
+.movebar select { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 8px; font: inherit }
 .folder-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted) }
 .folder-pick select { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 8px; font: inherit; color: var(--fg) }
 .list { flex: 1; overflow-y: auto; padding: 0 6px 12px }
@@ -130,11 +144,15 @@ header { background: var(--surface); border-bottom: 1px solid var(--line); flex:
   .row .pin { opacity: 1; width: 40px; height: 40px; top: 8px }
   .ed-bar .pin { height: 38px }
   .folders button { padding: 7px 14px }
+  .folders input { font-size: 16px; padding: 6px 14px }
+  .count button { padding: 6px 0; font-size: 13px }
+  .movebar select { font-size: 16px; padding: 8px }
+  .movebar .btn { padding: 8px 12px }
   .folder-pick select { font-size: 16px; padding: 7px 8px }
   .drop-hint { display: none }
   .att .rm { min-width: 32px; height: 32px; font-size: 15px }
   .ed-bar .btn { padding: 8px 12px }
-  .app { grid-template-columns: 1fr }
+  .app { grid-template-columns: minmax(0, 1fr) }
   .app.open .side { display: none }
   .app:not(.open) .editor { display: none }
   .back { display: inline-block }
@@ -163,6 +181,12 @@ header { background: var(--surface); border-bottom: 1px solid var(--line); flex:
     <div class="folders" id="folders" role="group" aria-label="โฟลเดอร์"></div>
     <div class="count" id="count"></div>
     <div class="list" id="list"></div>
+    <div class="movebar" id="moveBar" hidden>
+      <b id="moveCount">เลือกโน้ตที่จะย้าย</b>
+      <select id="moveTo" aria-label="ย้ายไปโฟลเดอร์"></select>
+      <button class="btn primary" type="button" id="moveGo">ย้าย</button>
+      <button class="btn" type="button" id="moveCancel">ยกเลิก</button>
+    </div>
   </aside>
 
   <section class="editor" aria-label="แก้ไขโน้ต">
@@ -216,6 +240,8 @@ let folder = (() => { try { return localStorage.getItem("notes.folder") || ALL }
 const FOLDER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>`;
 const folderName = id => folders.find(f => f.id === id)?.name || "ทั่วไป";
 const inFolder = n => folder === ALL || (folder === GENERAL ? !n.folderId : n.folderId === folder);
+let selecting = false, chosen = new Set();   // select mode: ids of the user's own notes to move together
+let addingFolder = false;
 let pins = new Set();          // ids of notes the signed-in user pinned (public.note_pins, private to each user)
 const mine = n => n.userId === me?.id;
 const PIN_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z"/></svg>`;
@@ -234,8 +260,12 @@ function renderList() {
   renderFolders();
   const here = notes.filter(inFolder);
   const shown = here.filter(n => !q || (n.title + " " + n.preview).toLowerCase().includes(q));
-  $("count").textContent = q ? `พบ ${shown.length} จาก ${here.length} โน้ต` : `${here.length} โน้ต`;
-  const row = n => `<div class="row"><button type="button" class="item" data-id="${esc(n.id)}" aria-current="${current && current.id === n.id}">
+  const canSelect = !selecting && here.some(mine);
+  $("count").innerHTML = `<span>${q ? `พบ ${shown.length} จาก ${here.length} โน้ต` : `${here.length} โน้ต`}</span>`
+    + (canSelect ? `<button type="button" id="selectBtn">เลือกเพื่อย้ายโฟลเดอร์</button>` : "");
+  $("list").classList.toggle("selecting", selecting);
+  renderMoveBar();
+  const row = n => `<div class="row${mine(n) ? "" : " locked"}"><input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${chosen.has(n.id) ? " checked" : ""}${mine(n) ? "" : " disabled"}><button type="button" class="item" data-id="${esc(n.id)}" aria-current="${current && current.id === n.id}"${selecting ? ` aria-pressed="${chosen.has(n.id)}"` : ""}>
       <div class="t">${esc(n.title)}</div>
       <div class="p">${esc(n.preview) || "ไม่มีเนื้อหา"}</div>
       <div class="d">${esc(authorOf(n))} · ${fmt(n.updated)}${folder === ALL && n.folderId ? ` · ${esc(folderName(n.folderId))}` : ""}${n.files ? ` · แนบ ${n.files} ไฟล์` : ""}</div>
@@ -252,13 +282,53 @@ function renderFolders() {
   if (folder !== ALL && folder !== GENERAL && !folders.some(f => f.id === folder)) folder = ALL;
   const count = id => notes.filter(n => id === ALL || (id === GENERAL ? !n.folderId : n.folderId === id)).length;
   const chip = (id, name) => `<button type="button" data-folder="${esc(id)}" aria-pressed="${folder === id}">${id === ALL ? "" : FOLDER_ICON}${esc(name)}<span class="n">${count(id)}</span></button>`;
-  $("folders").innerHTML = chip(ALL, "ทั้งหมด") + chip(GENERAL, "ทั่วไป") + folders.map(f => chip(f.id, f.name)).join("");
+  $("folders").innerHTML = chip(ALL, "ทั้งหมด") + chip(GENERAL, "ทั่วไป") + folders.map(f => chip(f.id, f.name)).join("")
+    + (addingFolder
+      ? `<input id="newFolder" maxlength="60" placeholder="ชื่อโฟลเดอร์ แล้วกด Enter" aria-label="ชื่อโฟลเดอร์ใหม่" autocomplete="off">`
+      : `<button type="button" class="add" id="addFolder">+ โฟลเดอร์</button>`);
+}
+const folderOptions = () => `<option value="">ทั่วไป</option>` + folders.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("");
+async function createFolder(name) {
+  name = name.trim().replace(/\s+/g, " ");
+  if (!name) return;
+  if (name === "ทั่วไป" || name === "ทั้งหมด" || folders.some(f => f.name.toLowerCase() === name.toLowerCase())) return toast(`มีโฟลเดอร์ชื่อ ${name} แล้ว`);
+  const { data, error } = await sb.from("note_folders").insert({ name, sort_order: 100 }).select("id,name").single();
+  if (error) return toast(error.code === "23505" ? `มีโฟลเดอร์ชื่อ ${name} แล้ว` : "สร้างโฟลเดอร์ไม่สำเร็จ: " + error.message);
+  folders.push(data);
+  addingFolder = false;
+  renderList();
+  toast(`สร้างโฟลเดอร์ ${data.name} แล้ว`);
+}
+function renderMoveBar() {
+  $("moveBar").hidden = !selecting;
+  if (!selecting) return;
+  const keep = $("moveTo").value;
+  $("moveTo").innerHTML = `<option value="" disabled>ย้ายไปโฟลเดอร์…</option>` + folderOptions().replace('value=""', 'value="general"');
+  $("moveTo").value = keep && [...$("moveTo").options].some(o => o.value === keep) ? keep : "";
+  $("moveCount").textContent = chosen.size ? `เลือก ${chosen.size} โน้ต` : "แตะโน้ตของคุณเพื่อเลือก";
+  $("moveGo").disabled = !chosen.size;
+}
+function setSelecting(on) { selecting = on; chosen.clear(); renderList() }
+async function moveChosen() {
+  const to = $("moveTo").value;
+  if (!to) return toast("เลือกโฟลเดอร์ปลายทางก่อน");
+  if (!chosen.size) return;
+  await flush();
+  const folder_id = to === "general" ? null : to, ids = [...chosen];
+  $("moveGo").disabled = true;
+  try {
+    await must(sb.from("notes").update({ folder_id }).in("id", ids).eq("user_id", me.id));
+    notes.forEach(n => { if (chosen.has(n.id)) n.folderId = folder_id });
+    if (current && chosen.has(current.id)) current.folderId = folder_id;
+    toast(`ย้าย ${ids.length} โน้ตไปโฟลเดอร์ ${folderName(folder_id)} แล้ว`);
+    setSelecting(false);
+  } catch (e) { toast("ย้ายไม่สำเร็จ: " + e.message); $("moveGo").disabled = false }
 }
 function renderFolderPick() {
   const on = !!current && !current.readOnly && folders.length > 0;
   $("folderPick").hidden = !on;
   if (!on) return;
-  $("folderSel").innerHTML = `<option value="">ทั่วไป</option>` + folders.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("");
+  $("folderSel").innerHTML = folderOptions();
   $("folderSel").value = current.folderId || "";
 }
 function pinButton(n) {
@@ -481,9 +551,17 @@ $("edBody").addEventListener("paste", e => {
 $("newBtn").onclick = newNote;
 $("list").addEventListener("click", e => {
   const p = e.target.closest("[data-pin]"); if (p) return togglePin(p.dataset.pin);
-  const b = e.target.closest(".item"); if (b && b.dataset.id !== current?.id) openNote(b.dataset.id); else if (b) showEditor(true);
+  const b = e.target.closest(".item");
+  if (b && selecting) {
+    const n = notes.find(x => x.id === b.dataset.id);
+    if (!n || !mine(n)) return toast("ย้ายได้เฉพาะโน้ตที่คุณเขียน");
+    chosen.has(n.id) ? chosen.delete(n.id) : chosen.add(n.id);
+    return renderList();
+  }
+  if (b && b.dataset.id !== current?.id) openNote(b.dataset.id); else if (b) showEditor(true);
 });
 $("folders").addEventListener("click", e => {
+  if (e.target.id === "addFolder") { addingFolder = true; renderFolders(); return $("newFolder").focus() }
   const b = e.target.closest("[data-folder]"); if (!b) return;
   folder = b.dataset.folder;
   try { localStorage.setItem("notes.folder", folder) } catch {}
@@ -495,6 +573,17 @@ $("folderSel").addEventListener("change", e => {
   dirty = true; flush();
   if (current.id) toast(`ย้ายไปโฟลเดอร์ ${folderName(current.folderId)} แล้ว`);
 });
+$("folders").addEventListener("keydown", e => {
+  if (e.target.id !== "newFolder") return;
+  if (e.key === "Enter") { e.preventDefault(); createFolder(e.target.value) }
+  else if (e.key === "Escape") { addingFolder = false; renderFolders() }
+});
+$("folders").addEventListener("focusout", e => {
+  if (e.target.id === "newFolder" && !e.target.value.trim()) setTimeout(() => { addingFolder = false; renderFolders() }, 0);
+});
+$("count").addEventListener("click", e => { if (e.target.id === "selectBtn") setSelecting(true) });
+$("moveCancel").onclick = () => setSelecting(false);
+$("moveGo").onclick = moveChosen;
 $("pinBtn").onclick = () => { if (current?.id) togglePin(current.id) };
 $("q").addEventListener("input", renderList);
 $("title").addEventListener("input", scheduleSave);

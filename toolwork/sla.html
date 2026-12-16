@@ -195,6 +195,12 @@ dialog .drop input { position: absolute; width: 1px; height: 1px; opacity: 0 }
   .col-main, .col-side { overflow: visible; flex: none }
   #dlg .foot { position: sticky; bottom: -16px; background: var(--surface); padding-block: 10px }
 }
+/* single-ticket page */
+body.case main, body.case .subtabs, body.case .appnav a, body.case #cancelBtn { display: none }
+body.case #dlg { position: static; margin: 16px auto; height: auto; min-height: calc(100dvh - 96px) }
+body.case .col-main, body.case .col-side { overflow: visible }
+.case-msg { margin: 48px 16px; text-align: center; color: var(--muted) }
+.case-msg[hidden] { display: none }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: 6px; z-index: 30; font-size: 13px }
 /* phones: one row of equal tabs, icon above label; the signed-in user sits on its own line above */
 @media (max-width: 600px) {
@@ -249,6 +255,7 @@ dialog .drop input { position: absolute; width: 1px; height: 1px; opacity: 0 }
   <div class="list" id="list"><div class="empty">กำลังโหลด…</div></div>
 </main>
 
+<p class="case-msg" id="caseMsg" hidden></p>
 <dialog id="dlg">
   <form id="form">
     <h2 id="dlgTitle">เพิ่มงาน</h2>
@@ -309,6 +316,9 @@ function mail(t) {
   return (sent ? ` · ✉ ส่งอีเมลแล้ว${a.length > 1 ? ` ${sent}/${a.length}` : ""}` : "")
     + (failed.length ? ` · <em title="${esc(failed.map(x => `${nameOf(keyOf(x))}: ${x.notify_error}`).join("\n"))}">✉ ส่งไม่สำเร็จ ${failed.length} คน</em>` : "");
 }
+// sla.html?t=17 (the link in the assignment email) is a page for that one ticket: no list, no menu
+const caseKey = new URLSearchParams(location.search).get("t")?.match(/^\d{1,15}$/)?.[0] || null;
+document.body.classList.toggle("case", !!caseKey);
 let me = null, isAdmin = false, tickets = [], people = [], added = [], editing = null;
 // an assignee is "m:<member user_id>" or "p:<sla_people id>"
 const keyOf = a => a.member_id ? "m:" + a.member_id : "p:" + a.person_id;
@@ -382,7 +392,7 @@ function render() {
 
 async function load() {
   const [t, p, a] = await Promise.all([
-    sb.from("sla_tickets").select(COLS),
+    caseKey ? sb.from("sla_tickets").select(COLS).eq("key", caseKey) : sb.from("sla_tickets").select(COLS),
     sb.from("members").select("user_id,email").eq("status", "approved").order("email"),
     sb.from("sla_people").select("id,name,email").order("name"),
   ]);
@@ -497,7 +507,7 @@ function openForm(t) {
   $("opened_on").value = today();
   showMode();
   pending = []; removing = new Set(); renderFiles(); loadLinks();
-  $("dlg").showModal();
+  caseKey ? $("dlg").show() : $("dlg").showModal();
 }
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -519,6 +529,7 @@ $("form").addEventListener("submit", async e => {
     if (saved) { await reloadEditing(saved.id); showMode(); renderFiles(); loadLinks() }
     return toast("บันทึกไม่สำเร็จ: " + failed.message);
   }
+  if (caseKey) { await load(); openCase(); return toast("บันทึกแล้ว") }
   $("dlg").close(); toast("บันทึกแล้ว"); load();
 });
 // add the newly ticked assignees (each gets an email) and remove the unticked ones; returns an error or null
@@ -536,6 +547,7 @@ $("delBtn").onclick = async () => {
   if (paths.length) await sb.storage.from(BUCKET).remove(paths);
   const { error } = await sb.from("sla_tickets").delete().eq("id", editing.id);
   if (error) return toast("ลบไม่สำเร็จ: " + error.message);
+  if (caseKey) return caseMessage("ลบงานแล้ว");
   $("dlg").close(); toast("ลบงานแล้ว"); load();
 };
 $("newBtn").onclick = () => openForm();
@@ -605,19 +617,20 @@ function toast(msg) {
   el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400);
 }
 
-// the assignment email links to sla.html?t=17, which opens that ticket once the list has loaded
-function openLinked() {
-  const key = new URLSearchParams(location.search).get("t");
-  if (!key || $("newBtn").disabled) return;
-  const t = tickets.find(x => String(x.key) === key);
-  // drop the number from the address so a refresh does not reopen the dialog
-  history.replaceState(null, "", location.pathname);
-  if (t) openForm(t); else toast(`ไม่พบงาน SLA-${key} อาจถูกลบไปแล้ว`);
+function openCase() {
+  if ($("newBtn").disabled) return caseMessage("โหลดงานไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้านี้");
+  const t = tickets[0];
+  if (t) openForm(t); else caseMessage(`ไม่พบงาน SLA-${caseKey} อาจถูกลบไปแล้ว`);
+}
+function caseMessage(text) {
+  $("dlg").close();
+  $("caseMsg").textContent = text;
+  $("caseMsg").hidden = false;
 }
 
 requireUser().then(({ user, member }) => {
   me = user; isAdmin = member.is_admin;
-  load().then(openLinked);
+  caseKey ? load().then(openCase) : load();
   sb.channel("sla-tickets").on("postgres_changes", { event: "*", schema: "public", table: "sla_tickets" }, load)
     .on("postgres_changes", { event: "*", schema: "public", table: "sla_ticket_assignees" }, load).subscribe();
 });

@@ -174,6 +174,7 @@ dialog input, dialog select, dialog textarea { border: 1px solid var(--line); ba
 .locked-note { margin: 0; font-size: 12px; color: var(--muted) }
 #dlg input[readonly], #dlg textarea[readonly] { background: var(--col); cursor: default }
 #dlg.locked .col-main > label:nth-child(2) { flex: none }
+#startField[hidden] { display: none }
 #dlg.locked #description { flex: none; min-height: 120px }
 .files { display: flex; flex-direction: column; gap: 6px }
 .files-label { font-size: 12px; font-weight: 600; color: var(--muted) }
@@ -271,6 +272,7 @@ dialog .drop input { position: absolute; width: 1px; height: 1px; opacity: 0 }
     <fieldset class="pick"><legend>ผู้รับผิดชอบ (เลือกได้หลายคน)</legend><input id="assigneeSearch" type="search" placeholder="ค้นหาชื่อหรืออีเมล" aria-label="ค้นหาผู้รับผิดชอบ" autocomplete="off"><div class="checks" id="assignees"></div><p class="nomatch" id="noMatch" hidden>ไม่พบผู้รับผิดชอบที่ค้นหา</p><button class="link" type="button" id="personInForm">+ สร้างผู้รับผิดชอบใหม่</button></fieldset>
     <label>ความสำคัญ<select id="priority"><option value="high">สูง</option><option value="medium">กลาง</option><option value="low">ต่ำ</option></select></label>
     <label>กำหนด SLA (วัน)<input id="sla_days" type="number" min="1" max="365" required></label>
+    <label id="startField">วันที่เริ่ม<input id="opened_on" type="date" required></label>
     <label>สถานะ<select id="status"><option value="open">เปิดใหม่</option><option value="in_progress">กำลังแก้ไข</option><option value="resolved">แก้เสร็จแล้ว</option></select></label>
     </div>
     <div class="foot">
@@ -468,6 +470,7 @@ function showMode() {
   const old = !!editing;
   $("title").readOnly = $("description").readOnly = old;
   $("lockedNote").hidden = $("comments").hidden = !old;
+  $("startField").hidden = old;   // the start date is chosen when the ticket is created
   $("dlg").classList.toggle("locked", old);
   renderComments();
 }
@@ -491,6 +494,7 @@ function openForm(t) {
   $("delBtn").hidden = !t || !(isAdmin || t.created_by === me.id);
   $("delBtn").textContent = "ลบ";
   $("commentText").value = "";
+  $("opened_on").value = today();
   showMode();
   pending = []; removing = new Set(); renderFiles(); loadLinks();
   $("dlg").showModal();
@@ -499,11 +503,11 @@ $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const data = {
     priority: $("priority").value, status: $("status").value, sla_days: Number($("sla_days").value),
-    // dates are never typed in: the database stamps opened_on and updated_at, and this is the day it was first saved as resolved
+    // the start date is picked once at creation (today by default); the database stamps updated_at, and the end date is the day it was first saved as resolved
     resolved_on: $("status").value === "resolved" ? editing?.resolved_on || today() : null,
   };
-  // title and description are only sent when the ticket is created
-  if (!editing) Object.assign(data, { title: $("title").value.trim(), description: $("description").value });
+  // title, description and start date are only sent when the ticket is created
+  if (!editing) Object.assign(data, { title: $("title").value.trim(), description: $("description").value, opened_on: $("opened_on").value });
   if (!editing && !data.title) return toast("ใส่หัวข้องานก่อน");
   $("saveBtn").disabled = true;
   const { data: saved, error } = editing ? await sb.from("sla_tickets").update(data).eq("id", editing.id).select("id").single()

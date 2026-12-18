@@ -137,9 +137,13 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
     const user = data.session?.user || await signInScreen();
     showUser(user);
     sb.auth.onAuthStateChange(event => { if (event === "SIGNED_OUT") location.reload() });
-    const { data: member } = await sb.from("members").select("email,status,is_admin").eq("user_id", user.id).maybeSingle();
+    const { data: member } = await sb.from("members").select("email,status,is_admin,role_id").eq("user_id", user.id).maybeSingle();
     if (member?.status !== "approved") return waitingScreen(member || { email: user.email });
     if (member.is_admin) showAdminLink();
+    // what the member's role allows; the database enforces the same list, this only decides which buttons to show
+    const { data: granted } = await sb.from("role_permissions").select("perm").eq("role_id", member.role_id);
+    member.perms = new Set((granted || []).map(g => g.perm));
+    member.can = perm => member.is_admin || member.perms.has(perm);
     return { user, member };
   };
 })();

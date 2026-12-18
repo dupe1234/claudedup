@@ -260,7 +260,8 @@ let addingFolder = false;
 let pins = new Set();          // ids of notes the signed-in user pinned (public.note_pins, private to each user)
 const mine = n => n.userId === me?.id;
 let isSuper = false;                    // the super admin may edit, move and delete anyone's note
-const canEdit = n => isSuper || mine(n);
+let can = () => true;   // replaced with the role permissions once the member is loaded
+const canEdit = n => can("note.manage_any") || (can("note.create") && mine(n));
 const PIN_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z"/></svg>`;
 const authorOf = n => mine(n) ? "ฉัน" : (authors[n.userId] || "สมาชิก").split("@")[0];
 async function must(q) { const { data, error } = await q; if (error) throw new Error(error.message); return data }
@@ -448,7 +449,7 @@ async function loadList() {
     pins = new Set(pinRows.map(p => p.note_id));
     authors = Object.fromEntries(people.map(p => [p.user_id, p.email]));
     notes = rows.map(toItem);
-    $("offline").hidden = true; $("newBtn").disabled = false;
+    $("offline").hidden = true; $("newBtn").disabled = !can("note.create");
     renderList();
   } catch {
     $("offline").hidden = false;
@@ -632,7 +633,7 @@ let toastT;
 function toast(msg) { const el = $("toast"); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2400) }
 
 $("newBtn").disabled = true;
-requireUser().then(({ user, member }) => { me = user; isSuper = member.is_admin; loadList() });
+requireUser().then(({ user, member }) => { me = user; isSuper = member.is_admin; can = member.can; loadList() });
 </script>
 </body>
 </html>

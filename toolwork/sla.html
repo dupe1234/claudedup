@@ -178,7 +178,7 @@ dialog input, dialog select, dialog textarea { border: 1px solid var(--line); ba
 #startField[hidden] { display: none }
 .view-note { color: var(--warn); font-weight: 600 }
 .view-note[hidden] { display: none }
-#dlg.view-only .drop, #dlg.view-only #commentText, #dlg.view-only #commentBtn, #dlg.view-only #saveBtn, #dlg.view-only #personInForm { display: none }
+#dlg.view-only .drop, #dlg.view-only #saveBtn, #dlg.view-only #personInForm, #dlg.no-comment #commentText, #dlg.no-comment #commentBtn { display: none }
 #dlg.locked #description { flex: none; min-height: 120px }
 .files { display: flex; flex-direction: column; gap: 6px }
 .files-label { font-size: 12px; font-weight: 600; color: var(--muted) }
@@ -332,7 +332,11 @@ const keysOf = t => t.sla_ticket_assignees.map(keyOf);   // the people who are e
 // the one person who works on the ticket, as "m:<id>" or "p:<id>" ("" when nobody)
 const ownerOf = t => t.assignee_member_id ? "m:" + t.assignee_member_id : t.assignee_person_id ? "p:" + t.assignee_person_id : "";
 // the super admin, the creator and the assigned members work on a ticket; everyone else only reads it
-const canWork = t => isAdmin || t.created_by === me.id || ownerOf(t) === "m:" + me.id;
+// the creator and the super admin manage a ticket; the assignee may also comment; everyone else only reads
+let can = () => true;   // replaced with the role permissions once the member is loaded
+const canManage = t => can("sla.manage_any") || t.created_by === me.id;
+const canDeleteTicket = t => can("sla.delete_any") || (can("sla.delete_own") && t.created_by === me.id);
+const canComment = t => canManage(t) || (can("sla.comment_assigned") && ownerOf(t) === "m:" + me.id);
 const columnsOf = (k, prefix = "") => ({ [prefix + "member_id"]: k.startsWith("m:") ? k.slice(2) : null, [prefix + "person_id"]: k.startsWith("p:") ? k.slice(2) : null });
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -401,7 +405,7 @@ function render() {
       </div>
       <div class="age"><b>${s.done ? "ใช้" : "เปิดมา"} ${s.days} วัน</b><span>SLA ${t.sla_days} วัน</span></div>
       <span class="pill ${s.level}">${s.label}</span>
-      ${s.done || !canWork(t) ? "" : `<button class="btn" type="button" data-resolve="${t.id}">ปิดงาน</button>`}
+      ${s.done || !canManage(t) ? "" : `<button class="btn" type="button" data-resolve="${t.id}">ปิดงาน</button>`}
     </div>`).join("") || `<div class="empty">${tickets.length ? "ไม่มีงานที่ตรงกับตัวกรอง" : "ยังไม่มีงาน กด “+ เพิ่มงาน” เพื่อเริ่ม"}</div>`);
 }
 
@@ -420,7 +424,7 @@ async function load() {
     + added.map(x => option("p:" + x.id, x.name)).join("");
   $("fWho").value = keep;
   if (!$("fWho").value) $("fWho").value = "all";
-  $("newBtn").disabled = $("personBtn").disabled = false;
+  $("newBtn").disabled = $("personBtn").disabled = !can("sla.create");
   render();
 }
 async function update(id, data, done) {
@@ -444,7 +448,7 @@ let pending = [], removing = new Set(), links = {};   // new files, ids to remov
 function renderFiles() {
   const stored = editing?.sla_attachments || [];
   $("fileList").innerHTML = stored.map(f => {
-    const gone = removing.has(f.id), allowed = !viewOnly() && (isAdmin || f.user_id === me.id);
+    const gone = removing.has(f.id), allowed = !!editing && canManage(editing) && (isAdmin || f.user_id === me.id);
     return `<li class="${gone ? "gone" : ""}">${links[f.path] ? `<a href="${esc(links[f.path])}" target="_blank" rel="noopener">${esc(f.name)}</a>` : `<span class="fname">${esc(f.name)}</span>`}
       <small>${fmtSize(f.size_bytes)}</small>${allowed ? `<button class="link" type="button" data-file="${f.id}">${gone ? "เก็บไว้" : "ลบ"}</button>` : ""}</li>`;
   }).join("") + pending.map((f, i) => `<li><span class="fname">${esc(f.name)}</span><small>${fmtSize(f.size)} · รออัปโหลด</small><button class="link" type="button" data-pending="${i}">เอาออก</button></li>`).join("");
@@ -487,17 +491,21 @@ const whenOf = ts => fmtDate(dayOf(ts)) + " " + new Date(ts).toLocaleTimeString(
 const author = id => id === me.id ? "ฉัน" : people.find(p => p.user_id === id)?.email || "สมาชิก";
 function renderComments() {
   const list = [...(editing?.sla_comments || [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  $("commentList").innerHTML = list.map(c => `<li><div class="by"><b>${esc(author(c.user_id))}</b><span>${whenOf(c.created_at)}</span>${!viewOnly() && (isAdmin || c.user_id === me.id) ? `<button class="link" type="button" data-comment="${c.id}">ลบ</button>` : ""}</div><p>${esc(c.body)}</p></li>`).join("")
+  $("commentList").innerHTML = list.map(c => `<li><div class="by"><b>${esc(author(c.user_id))}</b><span>${whenOf(c.created_at)}</span>${editing && (isAdmin || (canManage(editing) && c.user_id === me.id)) ? `<button class="link" type="button" data-comment="${c.id}">ลบ</button>` : ""}</div><p>${esc(c.body)}</p></li>`).join("")
     || `<li class="none">ยังไม่มีคอมเมนต์</li>`;
 }
 // an existing ticket shows its original text read-only, with the comments under it
-const viewOnly = () => !!editing && !canWork(editing);
+const readOnly = () => !!editing && !canManage(editing);       // no changes to the ticket itself
+const viewOnly = () => !!editing && !canComment(editing);     // not even a comment
 function showMode() {
-  const old = !!editing, ro = viewOnly();
+  const old = !!editing, ro = readOnly(), mute = viewOnly();
   $("viewOnlyNote").hidden = !ro;
+  $("viewOnlyNote").textContent = mute ? "คุณไม่ได้เป็นผู้รับผิดชอบเคสนี้ จึงดูได้อย่างเดียว" : "คุณเป็นผู้รับผิดชอบเคสนี้ จึงเขียนคอมเมนต์ได้อย่างเดียว";
   $("dlg").classList.toggle("view-only", ro);
+  $("dlg").classList.toggle("no-comment", mute);
   // everything that changes the ticket is switched off; the search box and the downloads stay usable
-  $("dlg").querySelectorAll("#assignees input, #owners input, #priority, #sla_days, #status, #commentText, #commentBtn, #fileInput, #personInForm, #saveBtn").forEach(el => el.disabled = ro);
+  $("dlg").querySelectorAll("#assignees input, #owners input, #priority, #sla_days, #status, #fileInput, #personInForm, #saveBtn").forEach(el => el.disabled = ro);
+  $("dlg").querySelectorAll("#commentText, #commentBtn").forEach(el => el.disabled = mute);
   $("title").readOnly = $("description").readOnly = old;
   $("lockedNote").hidden = $("comments").hidden = !old;
   $("startField").hidden = old;   // the start date is chosen when the ticket is created
@@ -521,7 +529,7 @@ function openForm(t) {
   $("assigneeSearch").value = $("ownerSearch").value = "";
   renderChecks(t ? keysOf(t) : [], t ? ownerOf(t) : "");
   $("dlgTitle").textContent = t ? `แก้ไข SLA-${t.key}` : "เพิ่มงาน";
-  $("delBtn").hidden = !t || !(isAdmin || t.created_by === me.id);
+  $("delBtn").hidden = !t || !canDeleteTicket(t);
   $("delBtn").textContent = "ลบ";
   $("commentText").value = "";
   $("opened_on").value = today();
@@ -531,7 +539,7 @@ function openForm(t) {
 }
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
-  if (viewOnly()) return;
+  if (readOnly()) return;
   const data = {
     priority: $("priority").value, status: $("status").value, sla_days: Number($("sla_days").value),
     // the start date is picked once at creation (today by default); the database stamps updated_at, and the end date is the day it was first saved as resolved
@@ -658,7 +666,7 @@ function caseMessage(text) {
 }
 
 requireUser().then(({ user, member }) => {
-  me = user; isAdmin = member.is_admin;
+  me = user; isAdmin = member.is_admin; can = member.can;
   caseKey ? load().then(openCase) : load();
   sb.channel("sla-tickets").on("postgres_changes", { event: "*", schema: "public", table: "sla_tickets" }, load)
     .on("postgres_changes", { event: "*", schema: "public", table: "sla_ticket_assignees" }, load).subscribe();

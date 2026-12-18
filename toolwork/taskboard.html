@@ -390,7 +390,8 @@ async function saveTask(id, data) {
 }
 // general admins delete only what they created; the super admin (member.is_admin) deletes anything
 let me = null, isSuper = false;
-const canDelete = id => isSuper || tasks.find(t => t.id === id)?.createdBy === me?.id;
+let can = () => true;   // replaced with the role permissions once the member is loaded
+const canDelete = id => can("task.delete_any") || (can("task.delete_own") && tasks.find(t => t.id === id)?.createdBy === me?.id);
 async function removeTask(id) {
   const { error } = await sb.from("tasks").delete().eq("id", id);
   if (error) { handleWriteError(error); return false }
@@ -699,7 +700,8 @@ function applyReadOnly() {
 $("syncNote").textContent = "กำลังเชื่อมต่อ…";
 render();
 requireUser().then(async ({ user, member }) => {
-  me = user; isSuper = member.is_admin;
+  me = user; isSuper = member.is_admin; can = member.can;
+  readOnly = !can("task.create") && !can("task.edit");   // a role with neither can only look
   try {
     await loadTasks();
     $("syncNote").textContent = "ซิงก์กับทีมแล้ว";

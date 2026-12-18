@@ -325,7 +325,7 @@ function mail(t) {
 // sla.html?t=17 (the link in the assignment email) is a page for that one ticket: no list, no menu
 const caseKey = new URLSearchParams(location.search).get("t")?.match(/^\d{1,15}$/)?.[0] || null;
 document.body.classList.toggle("case", !!caseKey);
-let me = null, isAdmin = false, tickets = [], people = [], added = [], editing = null;
+let loaded = false, me = null, isAdmin = false, tickets = [], people = [], added = [], editing = null;
 // an assignee is "m:<member user_id>" or "p:<sla_people id>"
 const keyOf = a => a.member_id ? "m:" + a.member_id : "p:" + a.person_id;
 const keysOf = t => t.sla_ticket_assignees.map(keyOf);   // the people who are emailed
@@ -417,7 +417,7 @@ async function load() {
   ]);
   const error = t.error || p.error || a.error;
   if (error) { $("list").innerHTML = `<div class="empty">โหลดงานไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้านี้</div>`; return }
-  tickets = t.data; people = p.data; added = a.data;
+  tickets = t.data; people = p.data; added = a.data; loaded = true;
   const keep = $("fWho").value || "all";
   $("fWho").innerHTML = option("all", "ทุกคน") + option("m:" + me.id, "งานของฉัน") + option("none", "ยังไม่มอบหมาย")
     + people.filter(x => x.user_id !== me.id).map(x => option("m:" + x.user_id, x.email)).join("")
@@ -655,7 +655,7 @@ function toast(msg) {
 }
 
 function openCase() {
-  if ($("newBtn").disabled) return caseMessage("โหลดงานไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้านี้");
+  if (!loaded) return caseMessage("โหลดงานไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้านี้");
   const t = tickets[0];
   if (t) openForm(t); else caseMessage(`ไม่พบงาน SLA-${caseKey} อาจถูกลบไปแล้ว`);
 }

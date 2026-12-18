@@ -160,6 +160,7 @@ dialog input, dialog select, dialog textarea { border: 1px solid var(--line); ba
 #description { flex: 1; min-height: 160px; resize: vertical }
 .col-side .checks { max-height: 220px }
 .checks label[hidden] { display: none }
+.col-side .pick + .pick { margin-top: 4px }
 .nomatch { margin: 0; font-size: 12px; color: var(--muted) }
 .comments { display: flex; flex-direction: column; gap: 6px }
 .comments[hidden], .locked-note[hidden] { display: none }
@@ -175,6 +176,9 @@ dialog input, dialog select, dialog textarea { border: 1px solid var(--line); ba
 #dlg input[readonly], #dlg textarea[readonly] { background: var(--col); cursor: default }
 #dlg.locked .col-main > label:nth-child(2) { flex: none }
 #startField[hidden] { display: none }
+.view-note { color: var(--warn); font-weight: 600 }
+.view-note[hidden] { display: none }
+#dlg.view-only .drop, #dlg.view-only #commentText, #dlg.view-only #commentBtn, #dlg.view-only #saveBtn, #dlg.view-only #personInForm { display: none }
 #dlg.locked #description { flex: none; min-height: 120px }
 .files { display: flex; flex-direction: column; gap: 6px }
 .files-label { font-size: 12px; font-weight: 600; color: var(--muted) }
@@ -262,6 +266,7 @@ body.case .col-main, body.case .col-side { overflow: visible }
     <div class="col-main" tabindex="-1">
     <label class="full">หัวข้อ<input id="title" maxlength="200" required autocomplete="off"></label>
     <label class="full">รายละเอียด<textarea id="description" rows="8"></textarea></label>
+    <p class="locked-note view-note" id="viewOnlyNote" hidden>คุณไม่ได้เป็นผู้รับผิดชอบเคสนี้ จึงดูได้อย่างเดียว</p>
     <p class="locked-note" id="lockedNote" hidden>หัวข้อและรายละเอียดเดิมแก้ไม่ได้ หากมีข้อมูลเพิ่มเติมให้เขียนในคอมเมนต์</p>
     <div class="files">
       <span class="files-label">ไฟล์แนบ</span>
@@ -276,7 +281,8 @@ body.case .col-main, body.case .col-side { overflow: visible }
     </div>
     </div>
     <div class="col-side" tabindex="-1">
-    <fieldset class="pick"><legend>ผู้รับผิดชอบ (เลือกได้หลายคน)</legend><input id="assigneeSearch" type="search" placeholder="ค้นหาชื่อหรืออีเมล" aria-label="ค้นหาผู้รับผิดชอบ" autocomplete="off"><div class="checks" id="assignees"></div><p class="nomatch" id="noMatch" hidden>ไม่พบผู้รับผิดชอบที่ค้นหา</p><button class="link" type="button" id="personInForm">+ สร้างผู้รับผิดชอบใหม่</button></fieldset>
+    <fieldset class="pick"><legend>ผู้รับผิดชอบ (เลือกได้ 1 คน)</legend><input id="ownerSearch" type="search" placeholder="ค้นหาชื่อหรืออีเมล" aria-label="ค้นหาผู้รับผิดชอบ" autocomplete="off"><div class="checks" id="owners"></div><p class="nomatch" id="ownerNoMatch" hidden>ไม่พบผู้รับผิดชอบที่ค้นหา</p></fieldset>
+    <fieldset class="pick"><legend>ส่งอีเมลถึง (เลือกได้หลายคน)</legend><input id="assigneeSearch" type="search" placeholder="ค้นหาชื่อหรืออีเมล" aria-label="ค้นหาผู้รับอีเมล" autocomplete="off"><div class="checks" id="assignees"></div><p class="nomatch" id="noMatch" hidden>ไม่พบรายชื่อที่ค้นหา</p><button class="link" type="button" id="personInForm">+ สร้างผู้รับผิดชอบใหม่</button></fieldset>
     <label>ความสำคัญ<select id="priority"><option value="high">สูง</option><option value="medium">กลาง</option><option value="low">ต่ำ</option></select></label>
     <label>กำหนด SLA (วัน)<input id="sla_days" type="number" min="1" max="365" required></label>
     <label id="startField">วันที่เริ่ม<input id="opened_on" type="date" required></label>
@@ -309,8 +315,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const STATUS = { open: "เปิดใหม่", in_progress: "กำลังแก้ไข", resolved: "แก้เสร็จแล้ว" };
 const PRIORITY = { high: "สูง", medium: "กลาง", low: "ต่ำ" };
-const COLS = "id,key,title,description,priority,status,sla_days,opened_on,resolved_on,created_by,created_at,updated_at,sla_ticket_assignees(id,member_id,person_id,notified_at,notify_error),sla_attachments(id,user_id,path,name,mime_type,size_bytes),sla_comments(id,user_id,body,created_at)";
-// assignment emails are sent by the database after saving, one per assignee; results arrive with the next reload
+const COLS = "id,key,title,description,priority,status,sla_days,opened_on,resolved_on,created_by,created_at,updated_at,assignee_member_id,assignee_person_id,sla_ticket_assignees(id,member_id,person_id,notified_at,notify_error),sla_attachments(id,user_id,path,name,mime_type,size_bytes),sla_comments(id,user_id,body,created_at)";
+// the assignment email is sent by the database after saving, one for everyone in sla_ticket_assignees (the recipients); results arrive with the next reload
 function mail(t) {
   const a = t.sla_ticket_assignees, sent = a.filter(x => x.notified_at).length, failed = a.filter(x => !x.notified_at && x.notify_error);
   return (sent ? ` · ✉ ส่งอีเมลแล้ว${a.length > 1 ? ` ${sent}/${a.length}` : ""}` : "")
@@ -322,8 +328,12 @@ document.body.classList.toggle("case", !!caseKey);
 let me = null, isAdmin = false, tickets = [], people = [], added = [], editing = null;
 // an assignee is "m:<member user_id>" or "p:<sla_people id>"
 const keyOf = a => a.member_id ? "m:" + a.member_id : "p:" + a.person_id;
-const keysOf = t => t.sla_ticket_assignees.map(keyOf);
-const columnsOf = k => ({ member_id: k.startsWith("m:") ? k.slice(2) : null, person_id: k.startsWith("p:") ? k.slice(2) : null });
+const keysOf = t => t.sla_ticket_assignees.map(keyOf);   // the people who are emailed
+// the one person who works on the ticket, as "m:<id>" or "p:<id>" ("" when nobody)
+const ownerOf = t => t.assignee_member_id ? "m:" + t.assignee_member_id : t.assignee_person_id ? "p:" + t.assignee_person_id : "";
+// the super admin, the creator and the assigned members work on a ticket; everyone else only reads it
+const canWork = t => isAdmin || t.created_by === me.id || ownerOf(t) === "m:" + me.id;
+const columnsOf = (k, prefix = "") => ({ [prefix + "member_id"]: k.startsWith("m:") ? k.slice(2) : null, [prefix + "person_id"]: k.startsWith("p:") ? k.slice(2) : null });
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 // dd/mm/yyyy, taken from a yyyy-mm-dd date
@@ -352,24 +362,29 @@ function renderStats() {
 }
 const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`;
 const choices = () => [...people.map(p => ["m:" + p.user_id, p.email]), ...added.map(p => ["p:" + p.id, `${p.name} (${p.email})`])];
-function renderChecks(picked) {
+function renderChecks(picked, owner = "") {
   $("assignees").innerHTML = choices().map(([k, text]) => `<label><input type="checkbox" value="${esc(k)}"${picked.includes(k) ? " checked" : ""}>${esc(text)}</label>`).join("");
-  filterChecks();
+  $("owners").innerHTML = `<label><input type="radio" name="owner" value=""${owner ? "" : " checked"}>ไม่ระบุ</label>`
+    + choices().map(([k, text]) => `<label><input type="radio" name="owner" value="${esc(k)}"${owner === k ? " checked" : ""}>${esc(text)}</label>`).join("");
+  filterChecks(); filterOwners();
 }
-// hides the names that do not match; hidden ones stay ticked
-function filterChecks() {
-  const q = $("assigneeSearch").value.trim().toLowerCase();
+// hides the names that do not match; hidden ones keep their choice
+function filterChecks() { filterList("assigneeSearch", "assignees", "noMatch") }
+function filterOwners() { filterList("ownerSearch", "owners", "ownerNoMatch") }
+function filterList(searchId, listId, emptyId) {
+  const q = $(searchId).value.trim().toLowerCase();
   let found = 0;
-  $("assignees").querySelectorAll("label").forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); if (!l.hidden) found++ });
-  $("noMatch").hidden = !q || found > 0;
+  $(listId).querySelectorAll("label").forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); if (!l.hidden) found++ });
+  $(emptyId).hidden = !q || found > 0;
 }
+const ownerPicked = () => $("owners").querySelector("input:checked")?.value || "";
 const checked = () => [...$("assignees").querySelectorAll("input:checked")].map(i => i.value);
 function render() {
   renderStats();
   const q = $("q").value.trim().toLowerCase(), st = $("fStatus").value, pick = $("fWho").value;
   const shown = tickets.map(t => ({ t, s: sla(t) }))
     .filter(({ t, s }) => st === "all" || (st === "resolved" ? s.done : !s.done && (st !== "over" || s.level === "over")))
-    .filter(({ t }) => pick === "all" || (pick === "none" ? !keysOf(t).length : keysOf(t).includes(pick)))
+    .filter(({ t }) => pick === "all" || (pick === "none" ? !ownerOf(t) : ownerOf(t) === pick))
     .filter(({ t }) => !q || `sla-${t.key} ${t.title} ${t.description}`.toLowerCase().includes(q))
     .sort((a, b) => a.s.done - b.s.done || (a.s.done ? b.t.resolved_on.localeCompare(a.t.resolved_on) : a.s.left - b.s.left));
   const cols = shown.length ? `<div class="cols" aria-hidden="true"><span>งาน</span><span>ผู้รับผิดชอบ</span><span>Start date</span><span>Edit date</span><span>End date</span><span class="num">จำนวนวัน</span><span>สถานะ SLA</span><span></span></div>` : "";
@@ -378,7 +393,7 @@ function render() {
         <b>${esc(t.title)}</b>
         <span>SLA-${t.key} · ความสำคัญ${PRIORITY[t.priority]} · ${STATUS[t.status]}${t.sla_attachments?.length ? ` · แนบ ${t.sla_attachments.length} ไฟล์` : ""}${mail(t)}</span>
       </button>
-      <button type="button" class="who" data-edit="${t.id}" aria-label="ผู้รับผิดชอบ ${esc(t.title)}">${esc(keysOf(t).map(nameOf).join(", ")) || "+ มอบหมาย"}</button>
+      <button type="button" class="who" data-edit="${t.id}" aria-label="ผู้รับผิดชอบ ${esc(t.title)}">${ownerOf(t) ? esc(nameOf(ownerOf(t))) : "+ มอบหมาย"}</button>
       <div class="dates">
         <span><small>Start date</small>${fmtDate(t.opened_on)}</span>
         <span><small>Edit date</small>${t.updated_at && t.updated_at !== t.created_at ? fmtDate(dayOf(t.updated_at)) : "–"}</span>
@@ -386,7 +401,7 @@ function render() {
       </div>
       <div class="age"><b>${s.done ? "ใช้" : "เปิดมา"} ${s.days} วัน</b><span>SLA ${t.sla_days} วัน</span></div>
       <span class="pill ${s.level}">${s.label}</span>
-      ${s.done ? "" : `<button class="btn" type="button" data-resolve="${t.id}">ปิดงาน</button>`}
+      ${s.done || !canWork(t) ? "" : `<button class="btn" type="button" data-resolve="${t.id}">ปิดงาน</button>`}
     </div>`).join("") || `<div class="empty">${tickets.length ? "ไม่มีงานที่ตรงกับตัวกรอง" : "ยังไม่มีงาน กด “+ เพิ่มงาน” เพื่อเริ่ม"}</div>`);
 }
 
@@ -429,7 +444,7 @@ let pending = [], removing = new Set(), links = {};   // new files, ids to remov
 function renderFiles() {
   const stored = editing?.sla_attachments || [];
   $("fileList").innerHTML = stored.map(f => {
-    const gone = removing.has(f.id), allowed = isAdmin || f.user_id === me.id;
+    const gone = removing.has(f.id), allowed = !viewOnly() && (isAdmin || f.user_id === me.id);
     return `<li class="${gone ? "gone" : ""}">${links[f.path] ? `<a href="${esc(links[f.path])}" target="_blank" rel="noopener">${esc(f.name)}</a>` : `<span class="fname">${esc(f.name)}</span>`}
       <small>${fmtSize(f.size_bytes)}</small>${allowed ? `<button class="link" type="button" data-file="${f.id}">${gone ? "เก็บไว้" : "ลบ"}</button>` : ""}</li>`;
   }).join("") + pending.map((f, i) => `<li><span class="fname">${esc(f.name)}</span><small>${fmtSize(f.size)} · รออัปโหลด</small><button class="link" type="button" data-pending="${i}">เอาออก</button></li>`).join("");
@@ -472,12 +487,17 @@ const whenOf = ts => fmtDate(dayOf(ts)) + " " + new Date(ts).toLocaleTimeString(
 const author = id => id === me.id ? "ฉัน" : people.find(p => p.user_id === id)?.email || "สมาชิก";
 function renderComments() {
   const list = [...(editing?.sla_comments || [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  $("commentList").innerHTML = list.map(c => `<li><div class="by"><b>${esc(author(c.user_id))}</b><span>${whenOf(c.created_at)}</span>${isAdmin || c.user_id === me.id ? `<button class="link" type="button" data-comment="${c.id}">ลบ</button>` : ""}</div><p>${esc(c.body)}</p></li>`).join("")
+  $("commentList").innerHTML = list.map(c => `<li><div class="by"><b>${esc(author(c.user_id))}</b><span>${whenOf(c.created_at)}</span>${!viewOnly() && (isAdmin || c.user_id === me.id) ? `<button class="link" type="button" data-comment="${c.id}">ลบ</button>` : ""}</div><p>${esc(c.body)}</p></li>`).join("")
     || `<li class="none">ยังไม่มีคอมเมนต์</li>`;
 }
 // an existing ticket shows its original text read-only, with the comments under it
+const viewOnly = () => !!editing && !canWork(editing);
 function showMode() {
-  const old = !!editing;
+  const old = !!editing, ro = viewOnly();
+  $("viewOnlyNote").hidden = !ro;
+  $("dlg").classList.toggle("view-only", ro);
+  // everything that changes the ticket is switched off; the search box and the downloads stay usable
+  $("dlg").querySelectorAll("#assignees input, #owners input, #priority, #sla_days, #status, #commentText, #commentBtn, #fileInput, #personInForm, #saveBtn").forEach(el => el.disabled = ro);
   $("title").readOnly = $("description").readOnly = old;
   $("lockedNote").hidden = $("comments").hidden = !old;
   $("startField").hidden = old;   // the start date is chosen when the ticket is created
@@ -498,8 +518,8 @@ function openForm(t) {
   editing = t || null;
   const v = t || { title: "", description: "", priority: "medium", status: "open", sla_days: 3 };
   for (const k of ["title", "description", "priority", "status", "sla_days"]) $(k).value = v[k] ?? "";
-  $("assigneeSearch").value = "";
-  renderChecks(t ? keysOf(t) : []);
+  $("assigneeSearch").value = $("ownerSearch").value = "";
+  renderChecks(t ? keysOf(t) : [], t ? ownerOf(t) : "");
   $("dlgTitle").textContent = t ? `แก้ไข SLA-${t.key}` : "เพิ่มงาน";
   $("delBtn").hidden = !t || !(isAdmin || t.created_by === me.id);
   $("delBtn").textContent = "ลบ";
@@ -511,10 +531,12 @@ function openForm(t) {
 }
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
+  if (viewOnly()) return;
   const data = {
     priority: $("priority").value, status: $("status").value, sla_days: Number($("sla_days").value),
     // the start date is picked once at creation (today by default); the database stamps updated_at, and the end date is the day it was first saved as resolved
     resolved_on: $("status").value === "resolved" ? editing?.resolved_on || today() : null,
+    ...columnsOf(ownerPicked(), "assignee_"),
   };
   // title, description and start date are only sent when the ticket is created
   if (!editing) Object.assign(data, { title: $("title").value.trim(), description: $("description").value, opened_on: $("opened_on").value });
@@ -568,8 +590,15 @@ $("commentList").addEventListener("click", async e => {
   await reloadEditing(id); renderComments();
 });
 $("assigneeSearch").addEventListener("input", filterChecks);
+$("ownerSearch").addEventListener("input", filterOwners);
+// choosing who works on the ticket also ticks them to be emailed (it can be unticked)
+$("owners").addEventListener("change", e => {
+  const box = [...$("assignees").querySelectorAll("input")].find(i => i.value === e.target.value);
+  if (box) box.checked = true;
+});
 // Enter in the search box must not save the ticket
 $("assigneeSearch").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault() });
+$("ownerSearch").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault() });
 $("fileInput").onchange = e => { addFiles(e.target.files); e.target.value = "" };
 $("fileList").addEventListener("click", e => {
   const stored = e.target.dataset.file, fresh = e.target.dataset.pending;
@@ -595,11 +624,11 @@ $("personForm").addEventListener("submit", async e => {
   $("personSave").disabled = false;
   if (error) return toast(error.code === "23505" ? "มีผู้รับผิดชอบที่ใช้อีเมลนี้แล้ว" : "สร้างไม่สำเร็จ: " + error.message);
   $("personDlg").close();
-  const inForm = $("dlg").open, picked = checked();
+  const inForm = $("dlg").open, picked = checked(), owner = ownerPicked();
   await load();
   if (inForm) {   // keep what was typed in the ticket form and pick the new person
-    $("assigneeSearch").value = "";
-    renderChecks([...picked, "p:" + data.id]);
+    $("assigneeSearch").value = $("ownerSearch").value = "";
+    renderChecks([...picked, "p:" + data.id], owner);
   }
   toast(`สร้างผู้รับผิดชอบ ${data.name} แล้ว`);
 });

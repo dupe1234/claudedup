@@ -50,6 +50,8 @@ Secrets ของ Edge Function ตั้งค่าใน Supabase Dashboard �
 
 - `server.py`, `start.command`, `requirements.txt`: เซิร์ฟเวอร์รุ่นเก่าที่เก็บงานลง Excel ตอนนี้ไม่ได้ใช้แล้ว เก็บไว้อ้างอิง
 
+งาน SLA มีผู้รับผิดชอบ 1 คน (`sla_tickets.assignee_member_id` / `assignee_person_id`) ซึ่งทำงานในเคสได้ ส่วนคนที่ได้รับอีเมลเก็บใน `sla_ticket_assignees` เลือกได้หลายคน (คนที่ไม่ใช่ผู้รับผิดชอบดูเคสได้อย่างเดียว)
+
 ไฟล์แนบของงาน SLA เก็บใน Storage bucket `sla-files` (ตาราง `sla_attachments`) ลบได้เฉพาะคนที่แนบหรือ super admin และจะถูกลบพร้อมงาน ไม่ได้แนบไปกับอีเมล
 
 หัวข้อและรายละเอียดของงาน SLA แก้ไม่ได้หลังสร้าง ข้อมูลเพิ่มเติมใส่เป็นคอมเมนต์ (ตาราง `sla_comments`) ลบคอมเมนต์ได้เฉพาะคนเขียนหรือ super admin
